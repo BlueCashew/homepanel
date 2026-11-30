@@ -1534,6 +1534,7 @@ const WMO = {
 };
 const weather = { data: null, at: 0, busy: false };
 
+const clientLog = []; // fouten die de iPad meldt (alleen in het geheugen)
 const METEO = process.env.HUISPANEEL_METEO || 'https://api.open-meteo.com';
 const GEO = process.env.HUISPANEEL_GEO || METEO.replace('api.open-meteo', 'geocoding-api.open-meteo');
 function wx(code, day) { return { text: WMO[code] || '', night: day === 0 }; }
@@ -1848,6 +1849,15 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, STATIC[u.pathname][1], fs.readFileSync(f));
     }
     if (req.method === 'GET' && u.pathname === '/api/state') return json(res, 200, await getState());
+    if (u.pathname === '/api/clientlog') {
+      if (req.method === 'GET') return json(res, 200, { ok: true, log: clientLog });
+      const b = await readBody(req, 4000);
+      const item = { at: new Date().toISOString(), where: String(b.where || '').slice(0, 60), msg: String(b.msg || '').slice(0, 300), face: String(b.face || '').slice(0, 40), stack: String(b.stack || '').slice(0, 800), agent: String(req.headers['user-agent'] || '').slice(0, 120) };
+      clientLog.push(item);
+      if (clientLog.length > 30) clientLog.shift();
+      console.log('[paneel] ' + item.where + ': ' + item.msg + (item.face ? ' (scherm ' + item.face + ')' : ''));
+      return json(res, 200, { ok: true });
+    }
     if (req.method === 'GET' && u.pathname === '/api/weather') {
       const det = DEMO ? demoWeather() : weather.detail;
       if (!det) return json(res, 200, { ok: false, error: config.weather.place ? 'Nog geen weerbericht; probeer het zo nog eens' : 'Stel eerst een plaats in bij Instellingen' });

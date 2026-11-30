@@ -689,6 +689,14 @@ function call(port, method, p, body) {
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).clocks.map((c) => c.tz), ['Europe/London', 'America/New_York', 'Asia/Tokyo', 'Australia/Sydney'], 'bewaard in config.json');
   console.log('ok  wereldklok: tijdzones, toevoegen, verplaatsen, weghalen');
 
+  r = await call(port, 'POST', '/api/clientlog', { where: 'render', msg: 'x is undefined', face: 'music', stack: 'at render' });
+  assert.strictEqual(r.status, 200);
+  for (let i = 0; i < 40; i++) await call(port, 'POST', '/api/clientlog', { where: 'test', msg: 'nr ' + i });
+  r = await call(port, 'GET', '/api/clientlog');
+  assert.strictEqual(r.json.log.length, 30, 'hooguit 30 meldingen bewaard');
+  assert.strictEqual(r.json.log[29].msg, 'nr 39');
+  console.log('ok  foutmeldingen van het paneel komen in het logboek');
+
   app.server.close(); hbMock.close(); sonosMock.close(); hueMock.close(); meteoMock.close();
   console.log('\nAlle tests geslaagd.');
 })().catch((e) => { console.error('MISLUKT:', e); process.exit(1); });

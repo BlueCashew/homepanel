@@ -107,7 +107,13 @@
   function api(method, url, body, cb) {
     var x = new XMLHttpRequest();
     var done = false;
-    function finish(err, data) { if (done) { return; } done = true; if (cb) { cb(err, data); } }
+    /* Eigen bewaking: op iOS 9 komt er soms nooit antwoord, ook geen fout. Dan na 12 s zelf afbreken. */
+    var guard = setTimeout(function () { try { x.abort(); } catch (e) { /* al klaar */ } finish('Geen antwoord', null); }, 12000);
+    function finish(err, data) {
+      if (done) { return; }
+      done = true; clearTimeout(guard);
+      if (cb) { try { cb(err, data); } catch (e) { report(e, 'api ' + url.split('?')[0]); } }
+    }
     x.open(method, url, true);
     x.timeout = 10000;
     x.onreadystatechange = function () {
@@ -120,6 +126,20 @@
     x.onerror = function () { finish('Geen verbinding', null); };
     if (body) { x.setRequestHeader('Content-Type', 'application/json'); x.send(JSON.stringify(body)); } else { x.send(); }
   }
+  /* Fouten van de iPad naar de Pi sturen, zodat ze in het logboek staan (hooguit één per 10 s). */
+  var lastReport = 0;
+  function report(e, where) {
+    var msg = (e && (e.message || String(e))) || 'onbekende fout';
+    if (Date.now() - lastReport < 10000) { return; }
+    lastReport = Date.now();
+    try {
+      var x = new XMLHttpRequest();
+      x.open('POST', 'api/clientlog', true);
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.send(JSON.stringify({ where: where || '', msg: msg, stack: String((e && e.stack) || '').slice(0, 800), face: (faces[face] && faces[face].key) || '' }));
+    } catch (ignore) { /* niets aan te doen */ }
+  }
+  window.onerror = function (msg, src, line, col, err) { report(err || { message: msg + ' (' + line + ':' + col + ')' }, 'window'); };
   function toast(msg, good) {
     var e = $('offline');
     setText(e, msg);
@@ -293,7 +313,8 @@
     setTimeout(function () {
       api('GET', 'api/state?t=' + Date.now(), null, function (err, data) {
         if (err || !data || (state && data.version !== state.version)) { return; }
-        state = data; render();
+        state = data;
+        try { render(); } catch (e) { report(e, 'render'); }
       });
     }, 700);
   }
@@ -1072,23 +1093,30 @@
     var d = new Date();
     tickClocks();
     if (state && d.getSeconds() === 0) { applyTheme(); }
+    /* Waakhond: als er al 30 s geen ronde is gestart, opnieuw beginnen. */
+    if (pollAt && Date.now() - pollAt > 30000) { report({ message: 'ophalen stond stil, opnieuw gestart' }, 'waakhond'); poll(); }
     /* Eens per etmaal herladen (rond 04:00) houdt een oude iPad fris. */
     if (d.getHours() === 4 && Date.now() - startedAt > 6 * 3600 * 1000 && !sheet) { window.location.reload(); }
   }
+  /* Elke 3 s de stand ophalen. De volgende ronde wordt altijd ingepland, ook als tekenen een fout
+     geeft; anders bevriest het paneel tot je herlaadt. De waakhond in tick() herstart als het toch stokt. */
+  var pollTimer = null, pollAt = 0;
+  function nextPoll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); }
   function poll() {
-    if (document.hidden) { setTimeout(poll, POLL_MS); return; }
+    pollAt = Date.now();
+    if (document.hidden) { nextPoll(POLL_MS); return; }
     api('GET', 'api/state?t=' + Date.now(), null, function (err, data) {
       if (err || !data) {
         if (Date.now() - lastOk > 12000) { toast('Geen verbinding met het paneel'); }
-        setTimeout(poll, 5000);
+        nextPoll(5000);
         return;
       }
       lastOk = Date.now();
       /* Na een update op de Pi: de pagina zelf ook vernieuwen. */
       if (state && state.version && data.version && data.version !== state.version && !sheet) { window.location.reload(); return; }
+      nextPoll(POLL_MS);
       state = data;
-      render();
-      setTimeout(poll, POLL_MS);
+      try { render(); } catch (e) { report(e, 'render'); }
     });
   }
 
