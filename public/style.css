@@ -177,6 +177,15 @@ html, body {
   height: 38px; line-height: 38px; border-radius: 19px; text-align: center; font-size: 15px; font-weight: 600; background: #c8483b; color: #fff;
 }
 #offline.is-shown { display: block; }
+#hbwarn {
+  display: none; position: absolute; z-index: 55; left: 50%; top: 22px; width: 640px; margin-left: -320px; padding: 11px 44px 11px 20px;
+  border-radius: 20px; font-size: 15px; line-height: 20px; font-weight: 600; background: #d98a1c; color: #2b1a05; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  -webkit-box-sizing: border-box; box-sizing: border-box;
+}
+#hbwarn.is-shown { display: block; }
+#hbwarn small { display: block; font-weight: 500; opacity: .85; }
+#hbwarn:after { content: "×"; position: absolute; right: 16px; top: 50%; margin-top: -13px; font-size: 24px; line-height: 26px; opacity: .7; }
+#offline.is-shown ~ #hbwarn { top: 70px; }
 
 /* ------------------------------------------------------------- slider */
 .slider { position: relative; height: 56px; }

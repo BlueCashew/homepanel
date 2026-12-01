@@ -589,6 +589,31 @@ async function sonosDo(action, value) {
   sonos.cacheAt = 0;
 }
 
+/* Homebridge-apparaten die op een scherm staan maar niet meer worden doorgegeven (bijv. als de
+   bridge is vastgelopen). Pas na 90 s melden: bij een herstart van Homebridge zijn ze even weg. */
+const hbWatch = { names: {}, since: 0 };
+const HB_GRACE = Number(process.env.HUISPANEEL_HB_GRACE || 90000);
+function layoutHbRefs() {
+  const L = config.layout || {}, refs = {};
+  const add = (id) => { if (typeof id === 'string' && id && !/^(hue:|grp:|sonos:)/.test(id)) refs[id] = true; };
+  (Array.isArray(L.home) ? L.home : []).forEach((t) => { if (t.type === 'device') add(t.ref); });
+  (Array.isArray(L.pages) ? L.pages : []).forEach((p) => (p.tiles || []).forEach((t) => { if (t.type === 'device') add(t.ref); }));
+  (config.groups || []).forEach((g) => (g.members || []).forEach(add));
+  return Object.keys(refs);
+}
+function hbWatchCheck(rooms, reached) {
+  const have = {};
+  rooms.forEach((r) => r.tiles.forEach((t) => { have[t.id] = true; if (t.name) hbWatch.names[t.id] = t.name; }));
+  const miss = layoutHbRefs().filter((id) => !have[id]);
+  if (!miss.length) { hbWatch.since = 0; return null; }
+  if (!hbWatch.since) hbWatch.since = Date.now();
+  if (Date.now() - hbWatch.since < HB_GRACE) return null;
+  const names = [];
+  let unknown = 0;
+  miss.forEach((id) => { const n = hbWatch.names[id]; if (n && names.indexOf(n) === -1) names.push(n); else if (!n) unknown += 1; });
+  return { names, unknown, count: miss.length, since: hbWatch.since, reached };
+}
+
 /* Nachtgeluid als gewone schakelaar, zodat hij overal op het paneel kan staan. */
 function sonosRoom(s) {
   if (!s || (sonos.nightOk !== true && typeof s.night !== 'boolean')) return null;
@@ -1813,6 +1838,7 @@ async function getState() {
   out.rooms.filter((r) => !r.zone).concat(out.rooms.filter((r) => r.zone)).forEach((r) => {
     r.tiles.forEach((t) => { if (!t.room) t.room = r.name; });
   });
+  if (!DEMO) { const w = hbWatchCheck(out.rooms, !!hb2); if (w) out.homebridge.missing = w; }
   const nightRoom = sonosRoom(out.sonos);
   if (nightRoom) out.rooms.push(nightRoom);
   out.lights = applyGroups(out.rooms);

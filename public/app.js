@@ -1074,9 +1074,34 @@
     if (ov) { for (i = 0; i < ov.bound.length; i++) { ov.bound[i].paint(); } }
     paintSheet();
   }
+  /* Melding als Homebridge apparaten van de schermen niet meer doorgeeft. Wegtikken verbergt hem
+     tot de lijst verandert. */
+  var hbHidden = '';
+  function paintHbWarn() {
+    var e = $('hbwarn'), w = state.homebridge && state.homebridge.missing, key, d, what, list;
+    if (!w) { removeClass(e, 'is-shown'); hbHidden = ''; return; }
+    key = w.names.join('|') + '|' + w.unknown;
+    if (key === hbHidden) { removeClass(e, 'is-shown'); return; }
+    list = w.names.slice(0, 3);
+    if (w.names.length > 3) { list.push((w.names.length - 3 + w.unknown) + ' andere'); }
+    else if (w.unknown) { list.push(w.unknown + (w.unknown === 1 ? ' ander apparaat' : ' andere apparaten')); }
+    what = list.length > 1 ? list.slice(0, -1).join(', ') + ' en ' + list[list.length - 1] : list[0];
+    d = new Date(w.since);
+    if (e.__key !== key + d.getTime()) {
+      e.__key = key + d.getTime();
+      e.innerHTML = '';
+      e.appendChild(document.createTextNode((w.reached ? 'Homebridge geeft ' + what + ' niet door' : 'Homebridge is niet bereikbaar') + ' (sinds ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ').'));
+      var sm = document.createElement('small');
+      sm.appendChild(document.createTextNode('Werkt het ook in de Woning-app niet? Herstart Homebridge. Tik om te sluiten.'));
+      e.appendChild(sm);
+    }
+    e.__hideKey = key;
+    addClass(e, 'is-shown');
+  }
   function render() {
     var sig;
     if (!state) { return; }
+    try { paintHbWarn(); } catch (e) { report(e, 'hbwarn'); }
     tileById = {};
     (state.rooms || []).forEach(function (r) { r.tiles.forEach(function (t) { if (!tileById[t.id]) { tileById[t.id] = t; } }); });
     applyTheme();
@@ -1127,6 +1152,7 @@
     onTap($('edit'), function () { window.location.href = 'editor?terug=paneel&scherm=' + encodeURIComponent((faces[face] && faces[face].key) || 'home'); });
     initSwipe();
     initSheet();
+    onTap($('hbwarn'), function () { hbHidden = $('hbwarn').__hideKey || ''; removeClass($('hbwarn'), 'is-shown'); });
     setInterval(tick, 1000);
     lastOk = Date.now();
     poll();

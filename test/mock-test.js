@@ -12,7 +12,7 @@ let lights = { On: false, Brightness: 40 };
 let logins = 0;
 let target = 19.5;
 /* Zoals de echte webinterface: na een herstart soms 0 accessoires, tot de pagina Accessoires (socket.io) opnieuw laat zoeken. */
-let forgotten = false, nudges = [];
+let forgotten = false, nudges = [], broken = false;
 
 function svc(id, type, name, chars) {
   return {
@@ -52,7 +52,7 @@ const hbMock = http.createServer((req, res) => {
       return send(201, { access_token: 'tok' + logins, token_type: 'Bearer', expires_in: 28800 });
     }
     if (req.headers.authorization !== 'Bearer tok' + logins) return send(401, { message: 'Unauthorized' });
-    if (req.method === 'GET' && req.url === '/api/accessories') return send(200, forgotten ? [] : services());
+    if (req.method === 'GET' && req.url === '/api/accessories') return send(200, forgotten ? [] : services().filter((x) => !(broken && x.uniqueId === 'a1')));
     if (req.method === 'GET' && req.url === '/api/accessories/layout') return send(200, layout);
     if (req.method === 'PUT' && req.url.indexOf('/api/accessories/') === 0) {
       const b = JSON.parse(body);
@@ -217,6 +217,7 @@ function call(port, method, p, body) {
   await new Promise((r) => meteoMock.listen(0, '127.0.0.1', r));
   process.env.HUISPANEEL_METEO = 'http://127.0.0.1:' + meteoMock.address().port;
   process.env.HUISPANEEL_GEO = process.env.HUISPANEEL_METEO;
+  process.env.HUISPANEEL_HB_GRACE = '0';
   let sonosUp = true;
   await new Promise((r) => { sonosMock.once('error', () => { sonosUp = false; r(); }); sonosMock.listen(1400, '127.0.0.1', r); });
 
@@ -650,6 +651,24 @@ function call(port, method, p, body) {
   assert.strictEqual(nudges.length, 1, 'hooguit eens per 2 minuten');
   forgotten = false;
   console.log('ok  homebridge: webinterface die de bridge kwijt is, wordt opnieuw aan het zoeken gezet');
+
+  /* ---- melding als Homebridge een apparaat van een scherm niet meer doorgeeft ---- */
+  await call(port, 'POST', '/api/layout', { home: [{ type: 'device', ref: 'a1', x: 0, y: 0, w: 1, h: 1 }] });
+  await new Promise((res) => setTimeout(res, 2100));
+  r = await call(port, 'GET', '/api/state');
+  assert.strictEqual(r.json.homebridge.missing, undefined, 'alles aanwezig: geen melding');
+  broken = true;
+  await new Promise((res) => setTimeout(res, 2100));
+  r = await call(port, 'GET', '/api/state');
+  const ms = r.json.homebridge.missing;
+  assert.ok(ms, 'melding');
+  assert.deepStrictEqual([ms.names, ms.unknown, ms.count, ms.reached], [['Leeslamp'], 0, 1, true]);
+  broken = false;
+  await new Promise((res) => setTimeout(res, 2100));
+  r = await call(port, 'GET', '/api/state');
+  assert.strictEqual(r.json.homebridge.missing, undefined, 'weer terug: melding weg');
+  await call(port, 'POST', '/api/layout', { home: null });
+  console.log('ok  homebridge: melding als een apparaat van een scherm wegvalt');
 
   r = await call(port, 'GET', '/');
   assert.strictEqual(r.status, 200);
