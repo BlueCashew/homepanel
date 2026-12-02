@@ -1875,6 +1875,19 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, STATIC[u.pathname][1], fs.readFileSync(f));
     }
     if (req.method === 'GET' && u.pathname === '/api/state') return json(res, 200, await getState());
+    /* Diagnose-logging van de Pi (pi/diag): laatste regels en eventuele crashverslagen, alleen lezen. */
+    if (req.method === 'GET' && u.pathname === '/api/diag') {
+      const n = Math.min(2000, Math.max(1, Number(u.searchParams.get('n')) || 120));
+      const out = { ok: true, lines: [], crashes: [] };
+      try { out.lines = fs.readFileSync('/var/log/huispaneel-diag.log', 'utf8').trim().split('\n').slice(-n); } catch (e) { out.ok = false; out.error = 'Diagnose-logging niet geïnstalleerd'; }
+      try {
+        const dir = '/var/log/huispaneel-diag-crash';
+        out.crashes = fs.readdirSync(dir).filter((f) => /\.log$/.test(f)).sort().reverse().slice(0, 5)
+          .map((f) => ({ file: f, text: fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 20000) }));
+      } catch (e) { /* nog geen crashes */ }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out, null, 1));
+    }
     if (u.pathname === '/api/clientlog') {
       if (req.method === 'GET') return json(res, 200, { ok: true, log: clientLog });
       const b = await readBody(req, 4000);

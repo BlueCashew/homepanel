@@ -1,0 +1,10 @@
+[Unit]
+Description=Huispaneel-diagnose: hoe eindigde de vorige sessie?
+After=systemd-journald.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/huispaneel-diag-opstart.sh
+
+[Install]
+WantedBy=multi-user.target

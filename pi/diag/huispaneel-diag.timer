@@ -1,0 +1,10 @@
+[Unit]
+Description=Huispaneel-diagnose elke minuut
+
+[Timer]
+OnBootSec=30
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

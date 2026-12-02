@@ -1,0 +1,7 @@
+[Unit]
+Description=Huispaneel-diagnose: toestand van de Pi vastleggen
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/huispaneel-diag.sh
+Nice=10
