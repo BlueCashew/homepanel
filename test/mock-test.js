@@ -401,6 +401,9 @@ function call(port, method, p, body) {
     await call(port, 'POST', '/api/music', { action: 'move', key: keys[2], dir: -1 });
     assert.deepStrictEqual(await titles(), ['Focus & rust', 'Feestje', 'NPO Radio 2'], 'verplaatst');
     assert.strictEqual((await call(port, 'POST', '/api/music', { action: 'move', key: keys[0], dir: -1 })).status, 400);
+    await call(port, 'POST', '/api/music', { action: 'order', keys: [keys[1], 'onbekend', keys[0]] });
+    assert.deepStrictEqual(await titles(), ['NPO Radio 2', 'Focus & rust', 'Feestje'], 'volgorde na slepen; onbekend genegeerd, rest achteraan');
+    await call(port, 'POST', '/api/music', { action: 'order', keys: [keys[0], keys[2], keys[1]] });
     r = await call(port, 'GET', '/api/music/browse?src=radio');
     assert.deepStrictEqual(r.json.items.map((x) => x.title + ':' + x.shown), ['Eigen zender:false']);
     await call(port, 'POST', '/api/music', { action: 'show', key: r.json.items[0].key });

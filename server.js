@@ -788,7 +788,7 @@ async function musicBrowse(src, id, q) {
 
 async function musicEdit(b) {
   const m = musicCfg(), key = String(b.key || '');
-  if (!key) throw new Error('Geen item opgegeven');
+  if (!key && b.action !== 'order') throw new Error('Geen item opgegeven');
   if (b.action === 'hide') {
     if (key.indexOf('x:') === 0) m.extra = m.extra.filter((e) => e.key !== key);
     else if (m.hidden.indexOf(key) === -1) m.hidden.push(key);
@@ -799,6 +799,15 @@ async function musicEdit(b) {
       if (!x) throw new Error('Dit item is niet meer bekend; zoek het opnieuw op');
       m.extra.push({ key: x.key, title: x.title, desc: x.desc, art: x.art, uri: x.uri, meta: x.meta });
     }
+  } else if (b.action === 'order') {
+    /* Hele volgorde na slepen; onbekende sleutels negeren, ontbrekende achteraan houden. */
+    const cur = musicList(await favLoad().catch(() => favs.list || [])).map((x) => x.key), want = Array.isArray(b.keys) ? b.keys.map(String) : [];
+    const known = {};
+    cur.forEach((k) => { known[k] = true; });
+    const next = [];
+    want.forEach((k) => { if (known[k] && next.indexOf(k) === -1) next.push(k); });
+    cur.forEach((k) => { if (next.indexOf(k) === -1) next.push(k); });
+    m.order = next;
   } else if (b.action === 'move') {
     const cur = musicList(await favLoad().catch(() => favs.list || [])).map((x) => x.key), i = cur.indexOf(key), j = i + (Number(b.dir) < 0 ? -1 : 1);
     if (i < 0 || j < 0 || j >= cur.length) throw new Error('Kan niet verder verplaatsen');
@@ -1836,6 +1845,10 @@ function demoMusicEdit(b) {
   const m = musicCfg(), key = String(b.key || '');
   if (b.action === 'hide') { if (key.indexOf('x:') === 0) m.extra = m.extra.filter((e) => e.key !== key); else m.hidden.push(key); }
   if (b.action === 'show') { m.hidden = m.hidden.filter((k) => k !== key); const x = browseCache.get(key); if (x && !m.extra.some((e) => e.key === key)) m.extra.push(x); }
+  if (b.action === 'order' && Array.isArray(b.keys)) {
+    const cur = musicList(demo.favorites.map((f) => Object.assign({ key: f.id }, f))).map((x) => x.key);
+    m.order = b.keys.filter((k) => cur.indexOf(k) !== -1).concat(cur.filter((k) => b.keys.indexOf(k) === -1));
+  }
   if (b.action === 'move') {
     const cur = musicList(demo.favorites.map((f) => Object.assign({ key: f.id }, f))).map((x) => x.key), i = cur.indexOf(key), j = i + (Number(b.dir) < 0 ? -1 : 1);
     if (i >= 0 && j >= 0 && j < cur.length) { cur[i] = cur[j]; cur[j] = key; m.order = cur; }

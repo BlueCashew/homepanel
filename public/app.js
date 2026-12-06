@@ -234,7 +234,7 @@
     var stage = $('stage');
     var sw = { on: false, lock: null, x: 0, y: 0, dx: 0 };
     stage.addEventListener('touchstart', function (e) {
-      sw.on = e.touches.length === 1 && !hasClassUp(e.target, 'slider') && !sheet;
+      sw.on = e.touches.length === 1 && !hasClassUp(e.target, 'slider') && !hasClassUp(e.target, 'is-editing') && !sheet;
       sw.lock = null; sw.dx = 0; sw.x = e.touches[0].clientX; sw.y = e.touches[0].clientY;
     }, false);
     stage.addEventListener('touchmove', function (e) {
@@ -824,6 +824,7 @@
     var q = function (c) { return f.getElementsByClassName(c)[0]; };
     muEls = { art: q('mu-art'), title: q('mu-title'), artist: q('mu-artist'), play: q('mu-play'), prev: q('mu-prev'), next: q('mu-next'),
       mute: q('mu-mute'), volnum: q('mu-volnum'), room: q('mu-room'), favs: q('mu-favs'), head: q('mu-head'), lastArt: null, lastP: null, lastMute: null };
+    initFavDrag(muEls.favs);
     /* Knoppen onder het volume. Ze bedienen dezelfde schakelaars als de tegels, zodat alles gelijk loopt. */
     muEls.sw = [
       { find: function () { return tileById['sonos:night']; }, icon: ICON.moon, label: 'Nachtgeluid' },
@@ -920,7 +921,69 @@
     musicEditing = !!on;
     $('edit').innerHTML = musicEditing ? ICON.check : ICON.pencil;
     setClass($('edit'), 'is-active', musicEditing);
-    if (muEls) { setText(muEls.head, musicEditing ? 'Favorieten indelen' : 'Favorieten'); favSig = ''; paintFavs(); }
+    if (muEls) { setText(muEls.head, musicEditing ? 'Sleep om te verplaatsen' : 'Favorieten'); favSig = ''; paintFavs(); }
+  }
+  /* Slepen in de bewerkstand: tegel oppakken, de andere schuiven mee; loslaten bewaart de volgorde. */
+  var favDrag = null;
+  function initFavDrag(box) {
+    function point(ev) { var t = ev.touches ? (ev.touches[0] || ev.changedTouches[0]) : ev; return { x: t.clientX, y: t.clientY }; }
+    function tileOf(n) { while (n && n !== box) { if (n.className && / fav /.test(' ' + n.className + ' ')) { return n; } n = n.parentNode; } return null; }
+    function setT(e, x, y) { var v = x === null ? '' : 'translate(' + x + 'px,' + y + 'px)'; e.style.webkitTransform = v; e.style.transform = v; }
+    function start(ev) {
+      if (!musicEditing || favDrag) { return; }
+      var t = tileOf(ev.target), p = point(ev);
+      if (!t || hasClassUp(ev.target, 'fav-x') || / fav-add /.test(' ' + t.className + ' ')) { return; }
+      favDrag = { tile: t, sx: p.x, sy: p.y, on: false, before: order() };
+    }
+    function order() { var out = []; Array.prototype.forEach.call(box.children, function (c) { if (c.getAttribute('data-id')) { out.push(c.getAttribute('data-id')); } }); return out; }
+    function move(ev) {
+      if (!favDrag) { return; }
+      var d = favDrag, p = point(ev), r, i, c, cr;
+      /* Een tegel vastpakken scrollt de lijst niet; scrollen gaat via de lege ruimte of de rand. */
+      if (ev.preventDefault && ev.touches) { ev.preventDefault(); }
+      if (!d.on) {
+        if (Math.abs(p.x - d.sx) < 8 && Math.abs(p.y - d.sy) < 8) { return; }
+        d.on = true;
+        r = d.tile.getBoundingClientRect();
+        d.gx = d.sx - r.left; d.gy = d.sy - r.top;
+        addClass(d.tile, 'is-dragging');
+      }
+      if (ev.preventDefault) { ev.preventDefault(); }
+      /* Over welke tegel zit de vinger? Daar de opgepakte tegel neerzetten. */
+      for (i = 0; i < box.children.length; i++) {
+        c = box.children[i];
+        if (c === d.tile || !c.getAttribute('data-id')) { continue; }
+        cr = c.getBoundingClientRect();
+        if (p.x >= cr.left && p.x <= cr.right && p.y >= cr.top && p.y <= cr.bottom) {
+          var kids = Array.prototype.slice.call(box.children);
+          box.insertBefore(d.tile, kids.indexOf(c) < kids.indexOf(d.tile) ? c : c.nextSibling);
+          break;
+        }
+      }
+      /* Automatisch scrollen bij de rand van de lijst. */
+      var br = box.getBoundingClientRect();
+      if (p.y < br.top + 50) { box.scrollTop -= 14; } else if (p.y > br.bottom - 50) { box.scrollTop += 14; }
+      setT(d.tile, 0, 0);
+      r = d.tile.getBoundingClientRect();
+      setT(d.tile, p.x - d.gx - r.left, p.y - d.gy - r.top);
+    }
+    function end() {
+      if (!favDrag) { return; }
+      var d = favDrag, now;
+      favDrag = null;
+      if (!d.on) { return; }
+      setT(d.tile, null); removeClass(d.tile, 'is-dragging');
+      lastTouch = Date.now();
+      now = order();
+      if (now.join('|') !== d.before.join('|')) { musicCall({ action: 'order', keys: now }); }
+    }
+    box.addEventListener('touchstart', start, false);
+    box.addEventListener('touchmove', move, false);
+    box.addEventListener('touchend', end, false);
+    box.addEventListener('touchcancel', end, false);
+    box.addEventListener('mousedown', function (ev) { if (Date.now() - lastTouch > 800) { start(ev); } }, false);
+    document.addEventListener('mousemove', function (ev) { if (favDrag) { move(ev); } }, false);
+    document.addEventListener('mouseup', end, false);
   }
   function musicCall(body, done) {
     api('POST', 'api/music', body, function (err) {
@@ -932,7 +995,7 @@
   function paintFavs() {
     var list = (state && state.favorites) || null, sig, box = muEls.favs;
     sig = (musicEditing ? 'E' : '') + (list ? list.map(function (x) { return x.id + x.art; }).join('|') : 'x');
-    if (sig !== favSig) {
+    if (sig !== favSig && !favDrag) {
       favSig = sig;
       box.innerHTML = '';
       setClass(box, 'is-editing', musicEditing);
@@ -951,10 +1014,8 @@
         setText(e.children[2], x.desc || '');
         e.setAttribute('data-id', x.id);
         if (musicEditing) {
-          var tools = el('div', 'fav-tools', '<div class="fav-btn fav-left">◀</div><div class="fav-btn fav-right">▶</div><div class="fav-btn fav-x">×</div>');
-          onTap(tools.children[0], function () { musicCall({ action: 'move', key: x.id, dir: -1 }); });
-          onTap(tools.children[1], function () { musicCall({ action: 'move', key: x.id, dir: 1 }); });
-          onTap(tools.children[2], function () { musicCall({ action: 'hide', key: x.id }); toast(x.title + ' verborgen. Terugzetten via +.', true); });
+          var tools = el('div', 'fav-tools', '<div class="fav-btn fav-x">×</div>');
+          onTap(tools.children[0], function () { musicCall({ action: 'hide', key: x.id }); toast(x.title + ' verborgen. Terugzetten via +.', true); });
           e.children[0].appendChild(tools);
           box.appendChild(e);
           return;

@@ -515,3 +515,6 @@ body.mode-dark.theme-zand { background: #1a1917; color: #ece6dc;
 .theme-zand .mp-tab, .theme-zand .mp-search input, .theme-zand .mp-back, .theme-zand .mp-btn, .theme-zand .mp-art { background-color: rgba(45,38,29,.08); }
 .theme-zand .mp-tab.is-active { background: #2d261d; color: #f4f0e6; }
 .theme-zand .mp-row { border-bottom-color: rgba(45,38,29,.1); }
+.mu-favs.is-editing .fav { cursor: move; }
+.fav.is-dragging { position: relative; z-index: 5; opacity: .92; }
+.fav.is-dragging .fav-art { box-shadow: 0 14px 34px rgba(0,0,0,.35); }
