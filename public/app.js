@@ -1000,7 +1000,7 @@
       box.innerHTML = '';
       setClass(box, 'is-editing', musicEditing);
       if (musicEditing) {
-        var add = el('div', 'fav fav-add', '<div class="fav-art"><div class="fav-plus">+</div></div><div class="fav-title">Toevoegen</div><div class="fav-desc">Favorieten, radio, TuneIn</div>');
+        var add = el('div', 'fav fav-add', '<div class="fav-art"><div class="fav-plus">+</div></div><div class="fav-title">Toevoegen</div><div class="fav-desc">Favorieten en TuneIn</div>');
         onTap(add, openMusicPicker);
         box.appendChild(add);
       }
@@ -1036,7 +1036,7 @@
   /* Kiezer: favorieten en Sonos-playlists (ook verborgen), radiozenders en TuneIn. */
   function openMusicPicker() {
     var o = openInfo('music-add', 'Toevoegen aan de Sonos-pagina', 'info-music'), tabs, list, src = 'sonos', path = [];
-    o.body.innerHTML = '<div class="mp-tabs"><div class="mp-tab" data-src="sonos">Favorieten</div><div class="mp-tab" data-src="radio">Radiozenders</div><div class="mp-tab" data-src="tunein">TuneIn</div></div>' +
+    o.body.innerHTML = '<div class="mp-tabs"><div class="mp-tab" data-src="sonos">Favorieten</div><div class="mp-tab" data-src="tunein">TuneIn</div></div>' +
       '<div class="mp-search"><input type="text" placeholder="Zoek een zender, bijv. NPO" autocorrect="off" autocapitalize="off"><div class="mp-go">Zoek</div></div><div class="mp-crumb"></div><div class="mp-list"></div>';
     tabs = o.body.children[0]; list = o.body.children[3];
     var input = o.body.children[1].children[0];
@@ -1061,7 +1061,7 @@
         if (!ov || ov.key !== 'music-add') { return; }
         if (err || !d || !d.ok) { list.innerHTML = ''; list.appendChild(el('div', 'info-msg', '')); setText(list.firstChild, (d && d.error) || err || 'Niet gelukt'); return; }
         list.innerHTML = '';
-        if (!d.items.length) { list.appendChild(el('div', 'info-msg', src === 'radio' ? 'Geen eigen radiozenders in Sonos. Gebruik TuneIn.' : 'Niets gevonden.')); }
+        if (!d.items.length) { list.appendChild(el('div', 'info-msg', 'Niets gevonden.')); }
         d.items.forEach(function (x) {
           var r = el('div', 'mp-row' + (x.folder ? ' is-folder' : ''), '<div class="mp-art">' + (x.folder ? '' : ICON.note) + '</div><div class="mp-title"></div><div class="mp-desc"></div><div class="mp-btn"></div>');
           if (x.art) { r.children[0].innerHTML = ''; r.children[0].style.backgroundImage = 'url("' + x.art + '")'; }
