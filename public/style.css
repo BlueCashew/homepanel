@@ -478,3 +478,40 @@ body.mode-dark.theme-zand { background: #1a1917; color: #ece6dc;
 .mu-pill.is-down { opacity: .6; }
 .theme-zand .mu-pill { background: rgba(45,38,29,.08); }
 .theme-zand .mu-pill.is-on { background: #2d261d; color: #f4f0e6; }
+
+/* Sonos-pagina indelen */
+#edit.is-active { background: #fff; color: #2b2210; }
+.mu-favs.is-editing .fav-art { opacity: .9; }
+.fav-tools { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.fav-btn { position: absolute; width: 44px; height: 44px; line-height: 44px; border-radius: 22px; text-align: center; font-size: 17px; font-weight: 700; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; }
+.fav-btn.is-down { opacity: .6; }
+.fav-left { left: 10px; bottom: 10px; }
+.fav-right { left: 62px; bottom: 10px; }
+.fav-x { right: 10px; top: 10px; font-size: 26px; background: #c8483b; }
+.fav-add .fav-art { background: transparent !important; border: 3px dashed rgba(255,255,255,.45); -webkit-box-sizing: border-box; box-sizing: border-box; cursor: pointer; }
+.fav-plus { position: absolute; left: 0; right: 0; top: 50%; margin-top: -32px; text-align: center; font-size: 56px; line-height: 60px; font-weight: 200; opacity: .8; }
+.theme-zand .fav-add .fav-art { border-color: rgba(45,38,29,.3); }
+
+.mp-tabs { height: 46px; margin-bottom: 12px; }
+.mp-tab { float: left; height: 44px; line-height: 44px; padding: 0 20px; margin-right: 10px; border-radius: 22px; background: rgba(255,255,255,.13); font-size: 16px; font-weight: 600; cursor: pointer; }
+.mp-tab.is-active { background: #f4f0e6; color: #2b2210; }
+.mp-search { display: none; position: relative; height: 48px; margin-bottom: 10px; }
+.info-body.has-search .mp-search { display: block; }
+.mp-search input { width: 100%; height: 48px; padding: 0 100px 0 18px; border: 0; border-radius: 16px; background: rgba(255,255,255,.14); color: inherit; font-size: 17px; -webkit-box-sizing: border-box; box-sizing: border-box; -webkit-appearance: none; outline: none; }
+.mp-go { position: absolute; right: 4px; top: 4px; height: 40px; line-height: 40px; padding: 0 18px; border-radius: 14px; background: #f4f0e6; color: #2b2210; font-weight: 600; cursor: pointer; }
+.mp-crumb { min-height: 6px; font-size: 14px; line-height: 36px; opacity: .8; }
+.mp-back { display: inline-block; margin-right: 12px; padding: 0 14px; height: 32px; line-height: 32px; border-radius: 16px; background: rgba(255,255,255,.14); font-weight: 600; cursor: pointer; }
+.mp-row { position: relative; height: 64px; padding-left: 74px; padding-right: 150px; border-bottom: 1px solid rgba(255,255,255,.1); cursor: pointer; }
+.mp-row.is-down { opacity: .6; }
+.mp-art { position: absolute; left: 4px; top: 8px; width: 48px; height: 48px; border-radius: 10px; background: rgba(255,255,255,.14) center / cover no-repeat; }
+.mp-art svg { position: absolute; left: 13px; top: 13px; width: 22px; height: 22px; opacity: .6; }
+.mp-row.is-folder .mp-art { background: transparent; }
+.mp-title { padding-top: 12px; font-size: 16px; font-weight: 600; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-desc { font-size: 13px; line-height: 18px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-row.is-folder .mp-title { padding-top: 21px; }
+.mp-btn { position: absolute; right: 4px; top: 14px; height: 36px; line-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 14px; font-weight: 700; background: rgba(255,255,255,.14); }
+.mp-row.is-shown .mp-btn { background: #6fd3a8; color: #17261f; }
+.mp-row.is-folder .mp-btn { background: transparent; font-size: 26px; }
+.theme-zand .mp-tab, .theme-zand .mp-search input, .theme-zand .mp-back, .theme-zand .mp-btn, .theme-zand .mp-art { background-color: rgba(45,38,29,.08); }
+.theme-zand .mp-tab.is-active { background: #2d261d; color: #f4f0e6; }
+.theme-zand .mp-row { border-bottom-color: rgba(45,38,29,.1); }

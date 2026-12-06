@@ -50,7 +50,7 @@ const config = loadConfig();
 const LISTEN_PORT = Number(process.env.HUISPANEEL_PORT) || config.port;
 function saveConfig() {
   if (SELFTEST || DEMO) return;
-  const out = { port: config.port, homebridge: config.homebridge, hue: config.hue, atv: config.atv, groups: config.groups, clocks: config.clocks, sonos: config.sonos, weather: config.weather, update: config.update, layout: config.layout, hide: config.hide };
+  const out = { port: config.port, homebridge: config.homebridge, hue: config.hue, atv: config.atv, groups: config.groups, clocks: config.clocks, music: config.music, sonos: config.sonos, weather: config.weather, update: config.update, layout: config.layout, hide: config.hide };
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(out, null, 2) + '\n', { mode: 0o600 });
   try { fs.chmodSync(CONFIG_FILE, 0o600); } catch (e) { /* niet erg */ }
 }
@@ -487,7 +487,7 @@ function artKey(urls) {
   const k = crypto.createHash('sha1').update(urls.join('|')).digest('hex').slice(0, 12);
   if (!art.has(k)) {
     art.set(k, { urls, data: null, type: null, failedAt: 0 });
-    while (art.size > 80) art.delete(art.keys().next().value);
+    while (art.size > 200) art.delete(art.keys().next().value);
   }
   return k;
 }
@@ -686,8 +686,11 @@ async function favLoad() {
       const list = [];
       const items = {};
       const add = (x, kind) => {
-        items[x.id] = x;
-        list.push({ id: x.id, title: x.title, desc: kind === 'playlist' ? 'Sonos-playlist' : x.desc, kind, art: x.art ? '/api/sonos/art?k=' + artKey(x.art) : '' });
+        /* Vaste sleutel op basis van de bron: de FV:2-nummers schuiven op als je in de Sonos-app iets wijzigt. */
+        const key = (kind === 'playlist' ? 'sq:' : 'fav:') + hashKey(x.uri);
+        x.key = key; x.kind = kind;
+        items[x.id] = x; items[key] = x;
+        list.push({ id: key, key, title: x.title, desc: kind === 'playlist' ? 'Sonos-playlist' : x.desc, kind, art: x.art ? '/api/sonos/art?k=' + artKey(x.art) : '' });
       };
       (await browse(host, 'FV:2')).forEach((x) => add(x, 'favorite'));
       try { (await browse(host, 'SQ:')).forEach((x) => add(x, 'playlist')); } catch (e) { /* geen playlists */ }
@@ -700,10 +703,116 @@ async function favLoad() {
   return favs.inflight;
 }
 
+/* ------------------------------------------- muziekpagina zelf indelen */
+/* config.music: { hidden: [sleutel], extra: [{ key, title, desc, art, uri, meta }], order: [sleutel] }
+   Verbergen raakt de Sonos-favorieten zelf niet; extra's zijn zenders e.d. die alleen op het paneel staan. */
+function hashKey(x) { return crypto.createHash('sha1').update(String(x)).digest('hex').slice(0, 12); }
+function musicCfg() {
+  const m = config.music || {};
+  return { hidden: Array.isArray(m.hidden) ? m.hidden : [], extra: Array.isArray(m.extra) ? m.extra : [], order: Array.isArray(m.order) ? m.order : [] };
+}
+function extraOut(e) { return { id: e.key, key: e.key, title: e.title, desc: e.desc || '', kind: 'extra', art: e.art ? '/api/sonos/art?k=' + artKey(e.art) : '' }; }
+/* De lijst zoals het paneel hem toont: verborgen eruit, extra's erbij, in de eigen volgorde. */
+function musicList(all) {
+  const m = musicCfg(), hidden = {}, byKey = {};
+  m.hidden.forEach((k) => { hidden[k] = true; });
+  (all || []).concat(m.extra.map(extraOut)).forEach((x) => { if (!hidden[x.key] && !byKey[x.key]) byKey[x.key] = x; });
+  const out = [];
+  m.order.forEach((k) => { if (byKey[k]) { out.push(byKey[k]); delete byKey[k]; } });
+  (all || []).concat(m.extra.map(extraOut)).forEach((x) => { if (byKey[x.key]) { out.push(byKey[x.key]); delete byKey[x.key]; } });
+  return out;
+}
+function musicSave(m) {
+  config.music = { hidden: m.hidden.slice(0, 500), extra: m.extra.slice(0, 100), order: m.order.slice(0, 600) };
+  saveConfig();
+}
+
+/* Bladerresultaten even onthouden, zodat 'toevoegen' alleen een sleutel hoeft te sturen. */
+const browseCache = new Map();
+function cacheItem(x) {
+  browseCache.set(x.key, x);
+  while (browseCache.size > 600) browseCache.delete(browseCache.keys().next().value);
+  return x;
+}
+
+/* TuneIn via de Sonos-muziekdienst (anoniem, dezelfde als in de Sonos-app). */
+const TUNEIN = process.env.HUISPANEEL_TUNEIN || 'https://legato.radiotime.com/Radio.asmx';
+function xmlEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+async function tunein(method, inner) {
+  const body = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Header>' +
+    '<credentials xmlns="http://www.sonos.com/Services/1.1"><deviceId>' + xmlEsc((sonos.uuid || 'RINCON_000000000000014000').replace(/^uuid:/, '')) + '</deviceId><deviceProvider>Sonos</deviceProvider></credentials>' +
+    '</s:Header><s:Body><' + method + ' xmlns="http://www.sonos.com/Services/1.1">' + inner + '</' + method + '></s:Body></s:Envelope>';
+  const r = await request('POST', TUNEIN, { body, timeout: 10000, headers: { 'Content-Type': 'text/xml; charset="utf-8"', SOAPACTION: '"http://www.sonos.com/Services/1.1#' + method + '"' } });
+  const x = r.body.toString('utf8');
+  if (r.status !== 200) throw new Error('TuneIn gaf geen antwoord (' + r.status + ')');
+  const out = [];
+  const re = /<(mediaCollection|mediaMetadata)>([\s\S]*?)<\/\1>/g;
+  let m;
+  while ((m = re.exec(x))) {
+    const b = m[2], id = unesc(tag(b, 'id')), title = unesc(tag(b, 'title'));
+    if (!id || !title) continue;
+    if (m[1] === 'mediaCollection') { out.push({ folder: true, id, title }); continue; }
+    if (unesc(tag(b, 'itemType')) !== 'stream' || !/^s\d+$/.test(id)) continue;
+    const uri = 'x-sonosapi-stream:' + id + '?sid=254&flags=8224&sn=0';
+    const meta = '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">' +
+      '<item id="F00092020' + xmlEsc(id) + '" parentID="L" restricted="true"><dc:title>' + xmlEsc(title) + '</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class>' +
+      '<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">SA_RINCON65031_</desc></item></DIDL-Lite>';
+    out.push(cacheItem({ key: 'x:' + hashKey(uri), title, desc: 'TuneIn', art: 'https://cdn-profiles.tunein.com/' + id + '/images/logoq.png', uri, meta }));
+  }
+  return out;
+}
+
+/* Bronnen om uit te kiezen: favorieten en Sonos-playlists (ook verborgen), radiozenders, TuneIn. */
+async function musicBrowse(src, id, q) {
+  const m = musicCfg(), hidden = {}, added = {};
+  m.hidden.forEach((k) => { hidden[k] = true; });
+  m.extra.forEach((e) => { added[e.key] = true; });
+  const pub = (x) => (x.folder ? { folder: true, id: x.id, title: x.title }
+    : { key: x.key, title: x.title, desc: x.desc || '', art: x.art ? (x.art.charAt(0) === '/' ? x.art : '/api/sonos/art?k=' + artKey(x.art)) : '', shown: x.key.indexOf('x:') === 0 ? !!added[x.key] : !hidden[x.key] });
+  if (src === 'sonos') {
+    favs.at = 0;
+    return (await favLoad()).map((x) => pub(Object.assign({}, x)));
+  }
+  if (src === 'radio') {
+    const host = await sonosFind();
+    const items = await browse(host, 'R:0/0');
+    return items.map((x) => pub(cacheItem({ key: 'x:' + hashKey(x.uri), title: x.title, desc: 'Radiozender', art: x.art || '', uri: x.uri, meta: x.meta })));
+  }
+  if (src === 'tunein') {
+    const list = q ? await tunein('search', '<id>search:station</id><term>' + xmlEsc(q) + '</term><index>0</index><count>50</count>')
+      : await tunein('getMetadata', '<id>' + xmlEsc(id || 'root') + '</id><index>0</index><count>100</count>');
+    return list.map(pub);
+  }
+  throw new Error('Onbekende bron');
+}
+
+async function musicEdit(b) {
+  const m = musicCfg(), key = String(b.key || '');
+  if (!key) throw new Error('Geen item opgegeven');
+  if (b.action === 'hide') {
+    if (key.indexOf('x:') === 0) m.extra = m.extra.filter((e) => e.key !== key);
+    else if (m.hidden.indexOf(key) === -1) m.hidden.push(key);
+  } else if (b.action === 'show') {
+    m.hidden = m.hidden.filter((k) => k !== key);
+    if (key.indexOf('x:') === 0 && !m.extra.some((e) => e.key === key)) {
+      const x = browseCache.get(key);
+      if (!x) throw new Error('Dit item is niet meer bekend; zoek het opnieuw op');
+      m.extra.push({ key: x.key, title: x.title, desc: x.desc, art: x.art, uri: x.uri, meta: x.meta });
+    }
+  } else if (b.action === 'move') {
+    const cur = musicList(await favLoad().catch(() => favs.list || [])).map((x) => x.key), i = cur.indexOf(key), j = i + (Number(b.dir) < 0 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= cur.length) throw new Error('Kan niet verder verplaatsen');
+    cur[i] = cur[j]; cur[j] = key;
+    m.order = cur;
+  } else throw new Error('Onbekende opdracht');
+  musicSave(m);
+}
+
 /* Een favoriet afspelen: playlists en albums via de wachtrij, zenders en losse nummers direct. */
 async function playFavorite(id) {
-  if (!favs.items[id]) { favs.at = 0; await favLoad(); }
-  const f = favs.items[id];
+  const extra = musicCfg().extra.filter((x) => x.key === id)[0];
+  if (!extra && !favs.items[id]) { favs.at = 0; await favLoad(); }
+  const f = extra || favs.items[id];
   if (!f) throw new Error('Deze favoriet bestaat niet meer');
   const host = await sonosFind();
   const isStream = /^(x-sonosapi-stream|x-sonosapi-radio|x-rincon-mp3radio|x-sonosapi-hls|aac:|hls-radio)/.test(f.uri);
@@ -1712,6 +1821,28 @@ async function setup(b) {
 
 /* ------------------------------------------------------------------ demo */
 
+/* Demo: bladeren en indelen zonder echte Sonos. */
+function demoBrowse(src, id, q) {
+  const m = musicCfg(), hidden = {}, added = {};
+  m.hidden.forEach((k) => { hidden[k] = true; }); m.extra.forEach((e) => { added[e.key] = true; });
+  if (src === 'sonos') return demo.favorites.map((f) => ({ key: f.id, title: f.title, desc: f.desc, art: '', shown: !hidden[f.id] }));
+  const st = (n, d) => cacheItem({ key: 'x:' + hashKey(n), title: n, desc: d, art: '', uri: 'x-sonosapi-stream:demo', meta: '' });
+  if (src === 'radio') return [st('Radio 538', 'Radiozender'), st('Qmusic', 'Radiozender')].map((x) => ({ key: x.key, title: x.title, desc: x.desc, art: '', shown: !!added[x.key] }));
+  if (q) return [st('NPO Radio 1', 'TuneIn'), st('NPO 3FM', 'TuneIn')].map((x) => ({ key: x.key, title: x.title, desc: x.desc, art: '', shown: !!added[x.key] }));
+  if (!id || id === 'root') return [{ folder: true, id: 'muziek', title: 'Muziek' }, { folder: true, id: 'nieuws', title: 'Nieuws & Talk' }];
+  return [st('Sky Radio', 'TuneIn'), st('Radio 10', 'TuneIn')].map((x) => ({ key: x.key, title: x.title, desc: x.desc, art: '', shown: !!added[x.key] }));
+}
+function demoMusicEdit(b) {
+  const m = musicCfg(), key = String(b.key || '');
+  if (b.action === 'hide') { if (key.indexOf('x:') === 0) m.extra = m.extra.filter((e) => e.key !== key); else m.hidden.push(key); }
+  if (b.action === 'show') { m.hidden = m.hidden.filter((k) => k !== key); const x = browseCache.get(key); if (x && !m.extra.some((e) => e.key === key)) m.extra.push(x); }
+  if (b.action === 'move') {
+    const cur = musicList(demo.favorites.map((f) => Object.assign({ key: f.id }, f))).map((x) => x.key), i = cur.indexOf(key), j = i + (Number(b.dir) < 0 ? -1 : 1);
+    if (i >= 0 && j >= 0 && j < cur.length) { cur[i] = cur[j]; cur[j] = key; m.order = cur; }
+  }
+  config.music = m;
+}
+
 /* Verzonnen maar realistisch weerbericht voor de demo. */
 function demoWeather() {
   const codes = [2, 3, 61, 80, 1, 0, 3], now = new Date();
@@ -1807,7 +1938,7 @@ async function getState() {
     if (typeof demo.sonos.night !== 'boolean') demo.sonos.night = false;
     rooms.push(sonosRoom(demo.sonos));
     const lights = applyGroups(rooms);
-    return { ok: true, demo: true, time: Date.now(), version: 'demo', homebridge: { ok: true }, rooms, lights, sonos: demo.sonos, weather: demo.weather, clocks: clocksOut(), layout: layoutOut(rooms), favorites: demo.favorites, atv: demo.atv };
+    return { ok: true, demo: true, time: Date.now(), version: 'demo', homebridge: { ok: true }, rooms, lights, sonos: demo.sonos, weather: demo.weather, clocks: clocksOut(), layout: layoutOut(rooms), favorites: musicList(demo.favorites.map((f) => Object.assign({ key: f.id }, f, { id: f.id }))), atv: demo.atv };
   }
   weatherTick();
   const out = { ok: true, time: Date.now(), version: currentVersion(), homebridge: { ok: true }, rooms: [], sonos: null, weather: weather.data, clocks: clocksOut() };
@@ -1845,7 +1976,7 @@ async function getState() {
   out.layout = layoutOut(out.rooms);
   out.atv = atvOut();
   if (config.sonos.enabled) {
-    try { out.favorites = await favLoad(); } catch (e) { out.favorites = null; }
+    try { out.favorites = musicList(await favLoad()); } catch (e) { out.favorites = null; }
   }
   return out;
 }
@@ -1895,6 +2026,17 @@ const server = http.createServer(async (req, res) => {
       clientLog.push(item);
       if (clientLog.length > 30) clientLog.shift();
       console.log('[paneel] ' + item.where + ': ' + item.msg + (item.face ? ' (scherm ' + item.face + ')' : ''));
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && u.pathname === '/api/music/browse') {
+      if (DEMO) return json(res, 200, { ok: true, items: demoBrowse(u.searchParams.get('src'), u.searchParams.get('id'), u.searchParams.get('q')) });
+      try { return json(res, 200, { ok: true, items: await musicBrowse(u.searchParams.get('src'), u.searchParams.get('id'), u.searchParams.get('q')) }); }
+      catch (e) { return json(res, 200, { ok: false, error: e.message }); }
+    }
+    if (req.method === 'POST' && u.pathname === '/api/music') {
+      const b = await readBody(req, 8000);
+      if (DEMO) { demoMusicEdit(b); return json(res, 200, { ok: true }); }
+      try { await musicEdit(b); } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && u.pathname === '/api/weather') {

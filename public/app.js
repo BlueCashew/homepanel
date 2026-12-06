@@ -68,6 +68,7 @@
     minus: svg('<path d="M5 12h14"' + STROKE + '/>'),
     gear: svg('<path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7c.1.6.1 1.2 0 1.8l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.7a6 6 0 0 1 0-1.8l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9L10.3 2zM12 8.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" transform="translate(0 .5)"/>'),
     pencil: svg('<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/>'),
+    check: svg('<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'),
     sun: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"' + STROKE + '/>'),
     cloud: svg('<path d="M7 19a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.47 1.47A3.75 3.75 0 0 1 17.25 19H7z"/>'),
     partly: svg('<circle cx="8.5" cy="8.5" r="3.5"/><path d="M8.5 1.8v1.4M2 8.5h1.4M3.9 3.9l1 1M13.1 3.9l-1 1"' + STROKE + '/><path d="M9 20a4 4 0 0 1-.5-7.97 5.5 5.5 0 0 1 10.5 1.3A3.4 3.4 0 0 1 18.6 20H9z"/>'),
@@ -225,7 +226,8 @@
     face = n < 0 ? 0 : (n > faces.length - 1 ? faces.length - 1 : n);
     trackTo(-face * W(), anim !== false);
     for (i = 0; i < dots.length; i++) { setClass(dots[i], 'is-active', i === face); }
-    $('edit').style.display = faces[face] && (faces[face].key === 'home' || faces[face].key.indexOf('page:') === 0) ? '' : 'none';
+    $('edit').style.display = faces[face] && (faces[face].key === 'home' || faces[face].key === 'music' || faces[face].key.indexOf('page:') === 0) ? '' : 'none';
+    if (musicEditing && (!faces[face] || faces[face].key !== 'music')) { setMusicEdit(false); }
     try { window.localStorage.setItem('hp-face', faces[face] ? faces[face].key : 'home'); } catch (e) { /* privemodus */ }
   }
   function initSwipe() {
@@ -821,7 +823,7 @@
       '<div class="mu-right"><div class="mu-head">Favorieten</div><div class="mu-room"></div><div class="mu-favs scroll"></div></div>');
     var q = function (c) { return f.getElementsByClassName(c)[0]; };
     muEls = { art: q('mu-art'), title: q('mu-title'), artist: q('mu-artist'), play: q('mu-play'), prev: q('mu-prev'), next: q('mu-next'),
-      mute: q('mu-mute'), volnum: q('mu-volnum'), room: q('mu-room'), favs: q('mu-favs'), lastArt: null, lastP: null, lastMute: null };
+      mute: q('mu-mute'), volnum: q('mu-volnum'), room: q('mu-room'), favs: q('mu-favs'), head: q('mu-head'), lastArt: null, lastP: null, lastMute: null };
     /* Knoppen onder het volume. Ze bedienen dezelfde schakelaars als de tegels, zodat alles gelijk loopt. */
     muEls.sw = [
       { find: function () { return tileById['sonos:night']; }, icon: ICON.moon, label: 'Nachtgeluid' },
@@ -912,13 +914,34 @@
     });
     paintFavs();
   }
+  /* ---------------------------------------------- Sonos-pagina indelen */
+  var musicEditing = false;
+  function setMusicEdit(on) {
+    musicEditing = !!on;
+    $('edit').innerHTML = musicEditing ? ICON.check : ICON.pencil;
+    setClass($('edit'), 'is-active', musicEditing);
+    if (muEls) { setText(muEls.head, musicEditing ? 'Favorieten indelen' : 'Favorieten'); favSig = ''; paintFavs(); }
+  }
+  function musicCall(body, done) {
+    api('POST', 'api/music', body, function (err) {
+      if (err) { toast(err); }
+      refreshSoon();
+      if (done) { done(err); }
+    });
+  }
   function paintFavs() {
     var list = (state && state.favorites) || null, sig, box = muEls.favs;
-    sig = list ? list.map(function (x) { return x.id + x.art; }).join('|') : 'x';
+    sig = (musicEditing ? 'E' : '') + (list ? list.map(function (x) { return x.id + x.art; }).join('|') : 'x');
     if (sig !== favSig) {
       favSig = sig;
       box.innerHTML = '';
-      if (!list || !list.length) {
+      setClass(box, 'is-editing', musicEditing);
+      if (musicEditing) {
+        var add = el('div', 'fav fav-add', '<div class="fav-art"><div class="fav-plus">+</div></div><div class="fav-title">Toevoegen</div><div class="fav-desc">Favorieten, radio, TuneIn</div>');
+        onTap(add, openMusicPicker);
+        box.appendChild(add);
+      }
+      if (!musicEditing && (!list || !list.length)) {
         box.appendChild(el('div', 'mu-empty', list ? 'Nog geen favorieten. Bewaar in de Sonos-app playlists, albums of zenders als favoriet (bijvoorbeeld uit Apple Music of Sonos Radio); ze verschijnen dan hier.' : 'Favorieten zijn nu niet op te halen.'));
       }
       (list || []).forEach(function (x) {
@@ -927,6 +950,15 @@
         setText(e.children[1], x.title);
         setText(e.children[2], x.desc || '');
         e.setAttribute('data-id', x.id);
+        if (musicEditing) {
+          var tools = el('div', 'fav-tools', '<div class="fav-btn fav-left">◀</div><div class="fav-btn fav-right">▶</div><div class="fav-btn fav-x">×</div>');
+          onTap(tools.children[0], function () { musicCall({ action: 'move', key: x.id, dir: -1 }); });
+          onTap(tools.children[1], function () { musicCall({ action: 'move', key: x.id, dir: 1 }); });
+          onTap(tools.children[2], function () { musicCall({ action: 'hide', key: x.id }); toast(x.title + ' verborgen. Terugzetten via +.', true); });
+          e.children[0].appendChild(tools);
+          box.appendChild(e);
+          return;
+        }
         onTap(e, function () {
           favPlaying = x.id;
           sonosHoldPlaying = true; sonosHold = Date.now() + 5000;
@@ -938,6 +970,55 @@
       });
     }
     Array.prototype.forEach.call(box.children, function (e) { setClass(e, 'is-playing', !!favPlaying && e.getAttribute('data-id') === favPlaying && isPlaying()); });
+  }
+
+  /* Kiezer: favorieten en Sonos-playlists (ook verborgen), radiozenders en TuneIn. */
+  function openMusicPicker() {
+    var o = openInfo('music-add', 'Toevoegen aan de Sonos-pagina', 'info-music'), tabs, list, src = 'sonos', path = [];
+    o.body.innerHTML = '<div class="mp-tabs"><div class="mp-tab" data-src="sonos">Favorieten</div><div class="mp-tab" data-src="radio">Radiozenders</div><div class="mp-tab" data-src="tunein">TuneIn</div></div>' +
+      '<div class="mp-search"><input type="text" placeholder="Zoek een zender, bijv. NPO" autocorrect="off" autocapitalize="off"><div class="mp-go">Zoek</div></div><div class="mp-crumb"></div><div class="mp-list"></div>';
+    tabs = o.body.children[0]; list = o.body.children[3];
+    var input = o.body.children[1].children[0];
+    Array.prototype.forEach.call(tabs.children, function (t) { onTap(t, function () { src = t.getAttribute('data-src'); path = []; input.value = ''; load(); }); });
+    onTap(o.body.children[1].children[1], function () { if (input.value.replace(/\s/g, '')) { path = [{ q: input.value, title: '“' + input.value + '”' }]; load(); } });
+    input.addEventListener('keyup', function (ev) { if (ev.keyCode === 13) { input.blur(); path = [{ q: input.value, title: '“' + input.value + '”' }]; load(); } }, false);
+    setText(o.sub, 'Tik op een item om het op de Sonos-pagina te zetten of te verbergen.');
+    function load() {
+      var cur = path[path.length - 1], url = 'api/music/browse?src=' + src + (cur && cur.id ? '&id=' + encodeURIComponent(cur.id) : '') + (cur && cur.q ? '&q=' + encodeURIComponent(cur.q) : '');
+      Array.prototype.forEach.call(tabs.children, function (t) { setClass(t, 'is-active', t.getAttribute('data-src') === src); });
+      setClass(o.body, 'has-search', src === 'tunein');
+      var crumb = o.body.children[2];
+      crumb.innerHTML = '';
+      if (path.length) {
+        var back = el('div', 'mp-back', '‹ Terug');
+        onTap(back, function () { path.pop(); load(); });
+        crumb.appendChild(back);
+        crumb.appendChild(document.createTextNode(path.map(function (p) { return p.title; }).join(' › ')));
+      }
+      list.innerHTML = '<div class="info-msg">Laden…</div>';
+      api('GET', url, null, function (err, d) {
+        if (!ov || ov.key !== 'music-add') { return; }
+        if (err || !d || !d.ok) { list.innerHTML = ''; list.appendChild(el('div', 'info-msg', '')); setText(list.firstChild, (d && d.error) || err || 'Niet gelukt'); return; }
+        list.innerHTML = '';
+        if (!d.items.length) { list.appendChild(el('div', 'info-msg', src === 'radio' ? 'Geen eigen radiozenders in Sonos. Gebruik TuneIn.' : 'Niets gevonden.')); }
+        d.items.forEach(function (x) {
+          var r = el('div', 'mp-row' + (x.folder ? ' is-folder' : ''), '<div class="mp-art">' + (x.folder ? '' : ICON.note) + '</div><div class="mp-title"></div><div class="mp-desc"></div><div class="mp-btn"></div>');
+          if (x.art) { r.children[0].innerHTML = ''; r.children[0].style.backgroundImage = 'url("' + x.art + '")'; }
+          setText(r.children[1], x.title);
+          setText(r.children[2], x.folder ? '' : x.desc);
+          function paintBtn() { setText(r.children[3], x.folder ? '›' : (x.shown ? '✓ Op paneel' : '+ Toevoegen')); setClass(r, 'is-shown', !!x.shown); }
+          paintBtn();
+          onTap(r, function () {
+            if (x.folder) { path.push({ id: x.id, title: x.title }); load(); return; }
+            var was = x.shown;
+            x.shown = !was; paintBtn();
+            musicCall({ action: was ? 'hide' : 'show', key: x.key }, function (e) { if (e) { x.shown = was; paintBtn(); } });
+          });
+          list.appendChild(r);
+        });
+      });
+    }
+    load();
   }
 
   /* ----------------------------------------------------------- overlay */
@@ -1149,7 +1230,11 @@
     $('gear').innerHTML = ICON.gear;
     $('edit').innerHTML = ICON.pencil;
     onTap($('gear'), function () { window.location.href = 'setup'; });
-    onTap($('edit'), function () { window.location.href = 'editor?terug=paneel&scherm=' + encodeURIComponent((faces[face] && faces[face].key) || 'home'); });
+    onTap($('edit'), function () {
+      /* Op de Sonos-pagina: favorieten ter plekke indelen; elders naar de editor. */
+      if (faces[face] && faces[face].key === 'music') { setMusicEdit(!musicEditing); return; }
+      window.location.href = 'editor?terug=paneel&scherm=' + encodeURIComponent((faces[face] && faces[face].key) || 'home');
+    });
     initSwipe();
     initSheet();
     onTap($('hbwarn'), function () { hbHidden = $('hbwarn').__hideKey || ''; removeClass($('hbwarn'), 'is-shown'); });

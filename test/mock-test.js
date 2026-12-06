@@ -82,6 +82,19 @@ const favDidl = '<DIDL-Lite ' + NS + '>' +
   '<item id="FV:2/3" parentID="FV:2"><dc:title>Focus &amp; rust</dc:title><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><res protocolInfo="x-rincon-cpcontainer:*:*:*">x-rincon-cpcontainer:1006206cplaylist</res><upnp:albumArtURI>/getaa?s=1&amp;u=fav</upnp:albumArtURI><r:description>Apple Music</r:description><r:resMD>' + escx(metaPl) + '</r:resMD></item>' +
   '<item id="FV:2/4" parentID="FV:2"><dc:title>NPO Radio 2</dc:title><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><res protocolInfo="x-sonosapi-stream:*:*:*">x-sonosapi-stream:s6707?sid=303&amp;flags=8224</res><r:description>Sonos Radio</r:description><r:resMD>' + escx(metaRadio) + '</r:resMD></item>' +
   '</DIDL-Lite>';
+const radioDidl = '<DIDL-Lite ' + NS + '><item id="R:0/0/0" parentID="R:0/0"><dc:title>Eigen zender</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class><res protocolInfo="x-rincon-mp3radio:*:*:*">x-rincon-mp3radio://stream.example/radio</res></item></DIDL-Lite>';
+/* Nagebootste TuneIn-muziekdienst (SMAPI) */
+const tuneinMock = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const coll = '<mediaCollection><id>r0--abc</id><itemType>container</itemType><title>Location</title></mediaCollection>';
+    const st = '<mediaMetadata><id>s6707</id><itemType>stream</itemType><title>NPO 3FM</title></mediaMetadata><mediaMetadata><id>p123</id><itemType>program</itemType><title>Een show</title></mediaMetadata>';
+    const out = /<search /.test(body) && /<term>NPO<\/term>/.test(body) ? st : (/<id>r0--abc<\/id>/.test(body) ? st : coll);
+    res.writeHead(200, { 'Content-Type': 'text/xml' });
+    res.end('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><x>' + out + '</x></s:Body></s:Envelope>');
+  });
+});
 const sqDidl = '<DIDL-Lite ' + NS + '><container id="SQ:1" parentID="SQ:"><dc:title>Feestje</dc:title><upnp:class>object.container.playlistContainer</upnp:class><res protocolInfo="file:*:audio/mpegurl:*">file:///jffs/settings/savedqueues.rsq#1</res></container></DIDL-Lite>';
 /* Minimale WebSocket-server voor socket.io (EIO 4, alleen tekstframes). */
 hbMock.on('upgrade', (req, sock) => {
@@ -123,7 +136,7 @@ const sonosMock = http.createServer((req, res) => {
       GetMute: '<CurrentMute>0</CurrentMute>',
       GetEQ: /<EQType>NightMode</.test(body) ? '<CurrentValue>' + nightMode + '</CurrentValue>' : '',
       SetEQ: '',
-      Browse: '<Result>' + escx(/<ObjectID>FV:2/.test(body) ? favDidl : sqDidl) + '</Result><NumberReturned>2</NumberReturned>',
+      Browse: '<Result>' + escx(/<ObjectID>FV:2/.test(body) ? favDidl : (/<ObjectID>R:0\/0/.test(body) ? radioDidl : sqDidl)) + '</Result><NumberReturned>2</NumberReturned>',
     };
     if (action === 'SetVolume') volume = Number(/<DesiredVolume>(\d+)/.exec(body)[1]);
     if (action === 'SetEQ' && /<EQType>NightMode</.test(body)) { nightMode = Number(/<DesiredValue>(\d)/.exec(body)[1]); sonosLog.push('night=' + nightMode); }
@@ -218,6 +231,8 @@ function call(port, method, p, body) {
   process.env.HUISPANEEL_METEO = 'http://127.0.0.1:' + meteoMock.address().port;
   process.env.HUISPANEEL_GEO = process.env.HUISPANEEL_METEO;
   process.env.HUISPANEEL_HB_GRACE = '0';
+  await new Promise((r) => tuneinMock.listen(0, '127.0.0.1', r));
+  process.env.HUISPANEEL_TUNEIN = 'http://127.0.0.1:' + tuneinMock.address().port + '/Radio.asmx';
   let sonosUp = true;
   await new Promise((r) => { sonosMock.once('error', () => { sonosUp = false; r(); }); sonosMock.listen(1400, '127.0.0.1', r); });
 
@@ -372,6 +387,40 @@ function call(port, method, p, body) {
     assert.deepStrictEqual(sonosLog.slice(0, 2), ['RemoveAllTracksFromQueue', 'AddURIToQueue=file:///jffs/settings/savedqueues.rsq#1'], 'sonos-playlist via de wachtrij');
     assert.strictEqual((await call(port, 'POST', '/api/sonos', { action: 'favorite', value: 'FV:2/999' })).status, 502);
     console.log('ok  sonos: favorieten en playlists ophalen en afspelen');
+
+    /* ---- Sonos-pagina indelen: verbergen, terugzetten, volgorde, radio en TuneIn toevoegen ---- */
+    const keys = fv.map((x) => x.id);
+    assert.ok(/^fav:/.test(keys[0]) && /^sq:/.test(keys[2]), 'vaste sleutels');
+    const titles = async () => (await call(port, 'GET', '/api/state')).json.favorites.map((x) => x.title);
+    assert.strictEqual((await call(port, 'POST', '/api/music', { action: 'hide', key: keys[1] })).status, 200);
+    assert.deepStrictEqual(await titles(), ['Focus & rust', 'Feestje'], 'verborgen');
+    r = await call(port, 'GET', '/api/music/browse?src=sonos');
+    assert.deepStrictEqual(r.json.items.map((x) => x.title + ':' + x.shown), ['Focus & rust:true', 'NPO Radio 2:false', 'Feestje:true'], 'verborgen blijft in de kiezer');
+    await call(port, 'POST', '/api/music', { action: 'show', key: keys[1] });
+    assert.deepStrictEqual(await titles(), ['Focus & rust', 'NPO Radio 2', 'Feestje'], 'teruggezet');
+    await call(port, 'POST', '/api/music', { action: 'move', key: keys[2], dir: -1 });
+    assert.deepStrictEqual(await titles(), ['Focus & rust', 'Feestje', 'NPO Radio 2'], 'verplaatst');
+    assert.strictEqual((await call(port, 'POST', '/api/music', { action: 'move', key: keys[0], dir: -1 })).status, 400);
+    r = await call(port, 'GET', '/api/music/browse?src=radio');
+    assert.deepStrictEqual(r.json.items.map((x) => x.title + ':' + x.shown), ['Eigen zender:false']);
+    await call(port, 'POST', '/api/music', { action: 'show', key: r.json.items[0].key });
+    r = await call(port, 'GET', '/api/music/browse?src=tunein');
+    assert.deepStrictEqual(r.json.items, [{ folder: true, id: 'r0--abc', title: 'Location' }], 'tunein: mappen');
+    r = await call(port, 'GET', '/api/music/browse?src=tunein&id=r0--abc');
+    assert.deepStrictEqual(r.json.items.map((x) => x.title), ['NPO 3FM'], 'alleen zenders, geen shows');
+    r = await call(port, 'GET', '/api/music/browse?src=tunein&q=NPO');
+    const npo = r.json.items[0];
+    assert.ok(/^\/api\/sonos\/art\?k=/.test(npo.art), 'logo via de Pi');
+    await call(port, 'POST', '/api/music', { action: 'show', key: npo.key });
+    assert.deepStrictEqual(await titles(), ['Focus & rust', 'Feestje', 'NPO Radio 2', 'Eigen zender', 'NPO 3FM'], 'extra zenders achteraan');
+    const st2 = (await call(port, 'GET', '/api/state')).json.favorites;
+    sonosLog.length = 0;
+    assert.strictEqual((await call(port, 'POST', '/api/sonos', { action: 'favorite', value: st2[4].id })).status, 200);
+    assert.deepStrictEqual(sonosLog, ['SetAVTransportURI=x-sonosapi-stream:s6707?sid=254&amp;flags=8224&amp;sn=0 +meta', 'Play'], 'tunein-zender afspelen');
+    await call(port, 'POST', '/api/music', { action: 'hide', key: npo.key });
+    assert.deepStrictEqual(await titles(), ['Focus & rust', 'Feestje', 'NPO Radio 2', 'Eigen zender'], 'extra weg = echt weg');
+    assert.ok(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).music.extra.length === 1, 'bewaard in config.json');
+    console.log('ok  sonos-pagina: verbergen, terugzetten, volgorde, radio en TuneIn');
   } else {
     console.log('--  sonos-test overgeslagen (poort 1400 bezet)');
   }
@@ -716,6 +765,6 @@ function call(port, method, p, body) {
   assert.strictEqual(r.json.log[29].msg, 'nr 39');
   console.log('ok  foutmeldingen van het paneel komen in het logboek');
 
-  app.server.close(); hbMock.close(); sonosMock.close(); hueMock.close(); meteoMock.close();
+  app.server.close(); hbMock.close(); sonosMock.close(); hueMock.close(); meteoMock.close(); tuneinMock.close();
   console.log('\nAlle tests geslaagd.');
 })().catch((e) => { console.error('MISLUKT:', e); process.exit(1); });
