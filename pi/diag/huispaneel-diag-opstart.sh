@@ -6,7 +6,7 @@ DIR=/var/log/huispaneel-diag-crash
 mkdir -p "$DIR"
 last=$(journalctl -b -1 -n 1 --no-pager -o short-iso 2>/dev/null | tail -1 | cut -c1-25)
 # Alleen het einde van de vorige sessie bekijken: "Stopped target" e.d. komen ook midden in een sessie voor.
-if journalctl -b -1 -n 60 --no-pager 2>/dev/null | grep -q "Reached target.*\(Reboot\|Power-Off\|Power Off\|Shutdown\|Final Step\)\|systemd-shutdown\|Journal stopped"; then
+if journalctl -b -1 -n 12 --no-pager 2>/dev/null | grep -q "systemd-shutdown\|Journal stopped"; then
   how=netjes
 else
   how=PLOTSELING
